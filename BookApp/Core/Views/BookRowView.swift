@@ -14,6 +14,15 @@ struct BookRowView: View {
     /// Acción al pulsar el lomo del libro (usada en SwiftOpenUI sobre el fondo, separada del botón de leído).
     var onSelect: (() -> Void)? = nil
 
+    /// Formato compacto `dd/MM/yy` (ej. `13/11/26`) para mostrar la fecha completa en vertical sobre el lomo.
+    private static func compactDueDate(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.day, .month, .year], from: date)
+        let d = c.day ?? 1
+        let m = c.month ?? 1
+        let y = (c.year ?? 0) % 100
+        return "\(d < 10 ? "0" : "")\(d)/\(m < 10 ? "0" : "")\(m)/\(y < 10 ? "0" : "")\(y)"
+    }
+
     var body: some View {
         let maxCardWidth = max(24.0, cellWidth - 2.0)
         let cardWidth = min(maxCardWidth, max(24.0, (cellWidth * book.spineThicknessFactor).rounded()))
@@ -21,55 +30,63 @@ struct BookRowView: View {
         let titleLines = cardWidth < 38.0 ? 1 : 2
 
 #if os(Windows)
-        // En Win32 (SwiftOpenUI), usamos una jerarquía ligera sin sombras ni capas extra,
-        // centrando el lomo de grosor variable dentro de su celda fija `cellWidth`.
-        ZStack {
-            VStack(spacing: 4) {
-                if let toggleRead {
-                    Button(action: toggleRead) {
-                        Image(systemName: book.isRead ? "checkmark.circle.fill" : "circle")
-                            .foregroundColor(.white)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 6)
-                } else {
-                    Text("⇄")
-                        .bookCaption(color: .white)
-                        .padding(.top, 6)
-                }
-
-                Spacer(minLength: 0)
-
-                Text(book.title)
-                    .font(.caption)
-                    .foregroundColor(.bookInk)
-                    .strikethrough(book.isRead)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(titleLines)
-                    .shelfFrame(width: innerWidth, height: max(40.0, cellHeight - 60.0))
-                    .onTapGesture {
-                        onSelect?()
-                    }
-
-                Spacer(minLength: 0)
-
-                if showDueDates, let dueDate {
-                    Text(dueDate.formatted(date: .numeric, time: .omitted))
-                        .bookCaption(color: .white.opacity(0.9))
-                        .lineLimit(1)
-                }
+        // En Win32 (SwiftOpenUI), usamos Button de Text (FlatButtonState) para respetar
+        // .buttonStyle(.plain) y heredar el color del lomo sin caja gris de CustomButton.
+        let dueDateLength = 50.0
+        let reservedHeight: Double = {
+            var total = 44.0
+            if showDueDates, dueDate != nil { total += dueDateLength + 4.0 }
 #if Prioridades
-                if showPriorities, let priority = book.priority {
-                    Text(priority.rawValue)
-                        .bookCaption(color: .white.opacity(0.92))
-                        .lineLimit(1)
-                }
+            if showPriorities, book.priority != nil { total += 18.0 }
 #endif
+            return total
+        }()
+        let titleLength = max(36.0, cellHeight - reservedHeight)
+
+        VStack(spacing: 2) {
+            if let toggleRead {
+                Button(book.isRead ? "✓" : "○", action: toggleRead)
+                    .buttonStyle(.plain)
+                    .foregroundColor(.white)
+            } else {
+                Text("⇄")
+                    .bookCaption(color: .white)
+                    .padding(.top, 4)
             }
-            .padding(.bottom, 6)
-            .shelfFrame(width: cardWidth, height: cellHeight)
-            .background(book.coverColor.color)
+
+            Spacer(minLength: 0)
+
+            Text(book.title)
+                .font(.caption)
+                .foregroundColor(.bookInk)
+                .strikethrough(book.isRead)
+                .multilineTextAlignment(.center)
+                .lineLimit(titleLines)
+                .shelfFrame(width: titleLength, height: innerWidth)
+                .rotationEffect(.degrees(-90))
+
+            Spacer(minLength: 0)
+
+            if showDueDates, let dueDate {
+                Text(Self.compactDueDate(dueDate))
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.9))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .shelfFrame(width: dueDateLength, height: min(innerWidth, 16.0))
+                    .rotationEffect(.degrees(-90))
+            }
+#if Prioridades
+            if showPriorities, let priority = book.priority {
+                Text(priority.rawValue)
+                    .bookCaption(color: .white.opacity(0.92))
+                    .lineLimit(1)
+            }
+#endif
         }
+        .padding(.bottom, 4)
+        .shelfFrame(width: cardWidth, height: cellHeight)
+        .background(book.coverColor.color)
         .shelfFrame(width: cellWidth, height: cellHeight)
 #else
         let cardHeight = max(60.0, cellHeight - 4.0)

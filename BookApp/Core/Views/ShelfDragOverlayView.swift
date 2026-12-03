@@ -14,6 +14,14 @@ private struct ActiveBookDrag {
     let targetCol: Int
 }
 
+#if os(Windows)
+/// Almacén mutable sin `@Observable` para que el arrastre en `Canvas` no dispare
+/// `WM_SWIFTUI_REBUILD` en cada `WM_MOUSEMOVE` (lo que destruiría el HWND y perdería `SetCapture`).
+private final class WindowsDragState {
+    var activeDrag: ActiveBookDrag?
+}
+#endif
+
 /// Capa interactiva sobre la estantería en modo edición:
 /// dibuja en vivo el libro levantado siguiendo el puntero y el hueco destino con bordes brillantes.
 struct ShelfDragOverlayView: View {
@@ -26,7 +34,19 @@ struct ShelfDragOverlayView: View {
     let backgroundRGB: (r: Double, g: Double, b: Double)
     let onMove: (UUID, Int, Int) -> Void
 
+#if os(Windows)
+    @State private var dragState = WindowsDragState()
+
+    private var currentActiveDrag: ActiveBookDrag? {
+        dragState.activeDrag
+    }
+#else
     @State private var activeDrag: ActiveBookDrag?
+
+    private var currentActiveDrag: ActiveBookDrag? {
+        activeDrag
+    }
+#endif
 
     private var colStride: Double { slotWidth + 1.0 }
     private var rowStride: Double { slotHeight + woodHeight }
@@ -71,7 +91,7 @@ struct ShelfDragOverlayView: View {
 #else
         Canvas(width: totalWidth, height: totalHeight) { context, _, _ in
             drawOpenUISlotGuides(in: context)
-            if let drag = activeDrag {
+            if let drag = currentActiveDrag {
                 drawOpenUIDragPreview(drag, in: context)
             }
         }
@@ -125,13 +145,21 @@ struct ShelfDragOverlayView: View {
         )
     }
 
-    private func updateDrag(startX: Double, startY: Double, dx: Double, dy: Double) {
-        if let current = activeDrag {
+    private func setActiveDrag(_ drag: ActiveBookDrag?) {
+#if os(Windows)
+        dragState.activeDrag = drag
+#else
+        activeDrag = drag
+#endif
+    }
+
+    private func resolvedDrag(startX: Double, startY: Double, dx: Double, dy: Double) -> ActiveBookDrag? {
+        if let current = currentActiveDrag {
             let colShift = Int((dx / colStride).rounded())
             let rowShift = Int((dy / rowStride).rounded())
             let targetCol = max(0, min(columns - 1, current.startCol + colShift))
             let targetRow = max(0, min(rows - 1, current.startRow + rowShift))
-            activeDrag = ActiveBookDrag(
+            return ActiveBookDrag(
                 book: current.book,
                 startRow: current.startRow,
                 startCol: current.startCol,
@@ -140,32 +168,17 @@ struct ShelfDragOverlayView: View {
                 targetRow: targetRow,
                 targetCol: targetCol
             )
-        } else {
-            activeDrag = computeDrag(startX: startX, startY: startY, dx: dx, dy: dy)
         }
+        return computeDrag(startX: startX, startY: startY, dx: dx, dy: dy)
+    }
+
+    private func updateDrag(startX: Double, startY: Double, dx: Double, dy: Double) {
+        setActiveDrag(resolvedDrag(startX: startX, startY: startY, dx: dx, dy: dy))
     }
 
     private func endDrag(startX: Double, startY: Double, dx: Double, dy: Double) {
-        let finalDrag: ActiveBookDrag?
-        if let current = activeDrag {
-            let colShift = Int((dx / colStride).rounded())
-            let rowShift = Int((dy / rowStride).rounded())
-            let targetCol = max(0, min(columns - 1, current.startCol + colShift))
-            let targetRow = max(0, min(rows - 1, current.startRow + rowShift))
-            finalDrag = ActiveBookDrag(
-                book: current.book,
-                startRow: current.startRow,
-                startCol: current.startCol,
-                dx: dx,
-                dy: dy,
-                targetRow: targetRow,
-                targetCol: targetCol
-            )
-        } else {
-            finalDrag = computeDrag(startX: startX, startY: startY, dx: dx, dy: dy)
-        }
-
-        activeDrag = nil
+        let finalDrag = resolvedDrag(startX: startX, startY: startY, dx: dx, dy: dy)
+        setActiveDrag(nil)
         if let finalDrag {
             onMove(finalDrag.book.id, finalDrag.targetRow, finalDrag.targetCol)
         }
@@ -270,6 +283,37 @@ struct ShelfDragOverlayView: View {
                 context.fill()
             }
         }
+#if os(Windows)
+        for b in books {
+            if currentActiveDrag?.book.id == b.id { continue }
+            guard let r = b.shelfRow, let c = b.shelfCol else { continue }
+            let geom = bookThicknessGeometry(for: b)
+            let bx = Double(c) * colStride + geom.xOffset
+            let by = Double(r) * rowStride
+            let rgb = b.coverColor.rgb
+
+            context.setColor(r: rgb.r, g: rgb.g, b: rgb.b, a: 1.0)
+            context.rectangle(x: bx, y: by, width: geom.width, height: slotHeight)
+            context.fill()
+
+            context.setColor(r: 1.0, g: 1.0, b: 1.0, a: 0.25)
+            context.setLineWidth(1)
+            context.rectangle(x: bx, y: by, width: geom.width, height: slotHeight)
+            context.stroke()
+
+            // Indicador de libro leído o en movimiento
+            context.setColor(r: 1.0, g: 1.0, b: 1.0, a: b.isRead ? 0.95 : 0.45)
+            context.arc(centerX: bx + geom.width / 2.0, centerY: by + 12.0, radius: 4.0)
+            if b.isRead {
+                context.fill()
+            } else {
+                context.setLineWidth(1.5)
+                context.stroke()
+            }
+
+            drawWindowsSpineTitle(b, bx: bx, by: by, width: geom.width, height: slotHeight, in: context)
+        }
+#endif
 #endif
     }
 
@@ -334,7 +378,55 @@ struct ShelfDragOverlayView: View {
         context.setLineWidth(2)
         context.rectangle(x: fx, y: fy, width: geom.width, height: slotHeight)
         context.stroke()
+#if os(Windows)
+        context.setColor(r: 1.0, g: 1.0, b: 1.0, a: drag.book.isRead ? 0.95 : 0.45)
+        context.arc(centerX: fx + geom.width / 2.0, centerY: fy + 12.0, radius: 4.0)
+        if drag.book.isRead {
+            context.fill()
+        } else {
+            context.setLineWidth(1.5)
+            context.stroke()
+        }
+        drawWindowsSpineTitle(drag.book, bx: fx, by: fy, width: geom.width, height: slotHeight, opacity: 0.96, in: context)
+#endif
 #endif
     }
+
+#if os(Windows)
+    private func drawWindowsSpineTitle(
+        _ book: Book,
+        bx: Double,
+        by: Double,
+        width: Double,
+        height: Double,
+        opacity: Double = 1.0,
+        in context: DrawingContext
+    ) {
+        let innerWidth = max(14.0, width - 6.0)
+        let topOffset = 20.0
+        let bottomPadding = 6.0
+        let titleLength = max(24.0, height - topOffset - bottomPadding)
+        let titleLines = width < 38.0 ? 1 : 2
+        let cx = bx + width / 2.0
+        let cy = by + topOffset + titleLength / 2.0
+
+        context.save()
+        context.translate(x: cx, y: cy)
+        context.rotate(-.pi / 2.0)
+        context.setColor(r: 1.0, g: 1.0, b: 1.0, a: opacity)
+        context.drawText(
+            book.title,
+            x: -titleLength / 2.0,
+            y: -innerWidth / 2.0,
+            width: titleLength,
+            height: innerWidth,
+            fontSize: 12,
+            alignment: .center,
+            lineLimit: titleLines,
+            strikethrough: book.isRead
+        )
+        context.restore()
+    }
+#endif
 #endif
 }

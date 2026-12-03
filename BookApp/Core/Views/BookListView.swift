@@ -25,10 +25,13 @@ private struct ShelfGridContentView: View {
     let cellHeight: Double
     let woodHeight: Double
     let rowWidth: Double
+#if os(Windows)
+    var onSelectBook: ((UUID) -> Void)? = nil
+#endif
 
     @Environment(AppConfig.self) private var config
     @Environment(DueDatePlugin.self) private var dueDates
-#if canImport(SwiftOpenUI)
+#if canImport(SwiftOpenUI) && !os(Windows)
     @Environment(\.navigate) private var navigate
 #endif
 
@@ -129,8 +132,27 @@ private struct ShelfGridContentView: View {
                 toggleRead: nil
             )
         } else {
-#if canImport(SwiftOpenUI)
-            // En SwiftOpenUI (GTK4/Win32), ShelfGridContentView tiene su propio ViewHost;
+#if os(Windows)
+            BookRowView(
+                book: book,
+                cellWidth: cellWidth,
+                cellHeight: cellHeight,
+                dueDate: dueDates.dueDate(for: book.id),
+                showDueDates: config.showDueDates,
+                showPriorities: config.showPriorities,
+                toggleRead: { viewModel.toggleRead(id: book.id) }
+            )
+            .onTapGesture(count: 2) {
+                onSelectBook?(book.id)
+            }
+            .contextMenu {
+                Button("Eliminar libro") {
+                    viewModel.removeBook(id: book.id)
+                }
+            }
+            .shelfFrame(width: cellWidth, height: cellHeight)
+#elseif canImport(SwiftOpenUI)
+            // En SwiftOpenUI (GTK4), ShelfGridContentView tiene su propio ViewHost;
             // al reconstruirse, getCurrentNavigationContext() es nil y NavigationLink deja de responder.
             // Usar @Environment(\.navigate) + .navigationDestination preserva la navegación tras cualquier rebuild.
             BookRowView(
@@ -192,7 +214,12 @@ struct BookListView: View {
     @State private var viewModel: BookListViewModel
     @State private var showingAddBook = false
     @State private var isReordering = false
+#if os(Windows)
+    @State private var selectedBookID: UUID?
+    @State private var containerWidth: Double = 600
+#else
     @State private var containerWidth: Double = 650
+#endif
     /// La configuración la crea la app y llega por el entorno: es la misma que edita Ajustes.
     @Environment(AppConfig.self) private var config
     @Environment(DueDatePlugin.self) private var dueDates
@@ -229,47 +256,85 @@ struct BookListView: View {
         let currentCellHeight = cellHeight
         let currentWoodHeight = woodHeight
         let currentRowWidth = rowTotalWidth
-        NavigationStack {
 #if os(Windows)
-            ScrollView {
-                ShelfGridContentView(
-                    viewModel: viewModel,
-                    isReordering: isReordering,
-                    cellWidth: currentCellWidth,
-                    cellHeight: currentCellHeight,
-                    woodHeight: currentWoodHeight,
-                    rowWidth: currentRowWidth
-                )
-            }
-            .background(config.shelfBackgroundColor)
-            .toolbar {
-                Button(isReordering ? "Listo" : "Reordenar") {
-                    isReordering.toggle()
+        // En Windows evitamos NavigationStack + .toolbar dentro de un ViewHost que se reconstruye
+        // al cambiar @State (isReordering / books), gestionando la barra superior y el detalle directamente.
+        VStack(alignment: .leading, spacing: 0) {
+            if let bookID = selectedBookID, let selectedBook = viewModel.book(id: bookID) {
+                HStack(spacing: 12) {
+                    Button("← Volver") {
+                        selectedBookID = nil
+                    }
+                    Text(selectedBook.title)
+                        .font(.headline)
+                    Spacer()
+                    Button("Eliminar") {
+                        selectedBookID = nil
+                        viewModel.removeBook(id: bookID)
+                    }
                 }
-                Button("Añadir libro") {
-                    showingAddBook = true
-                }
-            }
-            .sheet(isPresented: $showingAddBook) {
-                AddBookView(
-                    onCreate: { newBook in
-                        showingAddBook = false
-                        viewModel.addBook(newBook)
-                    },
-                    onCancel: {
-                        showingAddBook = false
+                .padding(10)
+
+                Divider()
+
+                BookDetailView(
+                    book: Binding(
+                        get: { viewModel.book(id: bookID) ?? selectedBook },
+                        set: { viewModel.updateBook($0) }
+                    ),
+                    dueDate: Binding(
+                        get: { dueDates.dueDate(for: bookID) },
+                        set: { dueDates.setDueDate($0, for: bookID) }
+                    ),
+                    onDone: {
+                        selectedBookID = nil
                     }
                 )
-            }
-            .navigationTitle("Libros")
-#if canImport(SwiftOpenUI)
-            .navigationDestination(for: UUID.self) { bookID in
-                if let book = viewModel.book(id: bookID) {
-                    BookDetailView(book: binding(for: book), dueDate: dueDateBinding(for: book))
+            } else {
+                HStack(spacing: 8) {
+                    Text("Libros")
+                        .font(.headline)
+                    Spacer()
+                    Button(isReordering ? "Listo" : "Reordenar") {
+                        isReordering.toggle()
+                    }
+                    Button("Añadir libro") {
+                        showingAddBook = true
+                    }
+                }
+                .padding(10)
+
+                Divider()
+
+                ScrollView {
+                    ShelfGridContentView(
+                        viewModel: viewModel,
+                        isReordering: isReordering,
+                        cellWidth: currentCellWidth,
+                        cellHeight: currentCellHeight,
+                        woodHeight: currentWoodHeight,
+                        rowWidth: currentRowWidth,
+                        onSelectBook: { id in
+                            selectedBookID = id
+                        }
+                    )
+                }
+                .background(config.shelfBackgroundColor)
+                .sheet(isPresented: $showingAddBook) {
+                    AddBookView(
+                        onCreate: { newBook in
+                            showingAddBook = false
+                            viewModel.addBook(newBook)
+                        },
+                        onCancel: {
+                            showingAddBook = false
+                        }
+                    )
                 }
             }
-#endif
+        }
 #else
+        NavigationStack {
             ZStack(alignment: .topLeading) {
                 // Sensor de anchura sin vistas hijas que dependan de @Environment,
                 // compatible tanto con GTK4 (SwiftOpenUI) como con macOS/iOS.
@@ -324,11 +389,11 @@ struct BookListView: View {
                 }
             }
 #endif
-#endif
         }
+#endif
     }
 
-#if canImport(SwiftOpenUI)
+#if canImport(SwiftOpenUI) && !os(Windows)
     private func binding(for book: Book) -> Binding<Book> {
         Binding(
             get: { viewModel.book(id: book.id) ?? book },
