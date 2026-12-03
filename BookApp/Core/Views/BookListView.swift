@@ -232,7 +232,7 @@ struct BookListView: View {
     @State private var showingAddBook = false
     @State private var isReordering = false
 #if os(Windows)
-    @State private var selectedBookID: UUID?
+    @State private var editingDraft: BookDetailDraft?
     @State private var containerWidth: Double = 600
     @Environment(DueDatePlugin.self) private var dueDates
 #else
@@ -277,16 +277,17 @@ struct BookListView: View {
         // En Windows evitamos NavigationStack + .toolbar dentro de un ViewHost que se reconstruye
         // al cambiar @State (isReordering / books), gestionando la barra superior y el detalle directamente.
         VStack(alignment: .leading, spacing: 0) {
-            if let bookID = selectedBookID, let selectedBook = viewModel.book(id: bookID) {
+            if let draft = editingDraft, let selectedBook = viewModel.book(id: draft.bookID) {
+                let bookID = draft.bookID
                 HStack(spacing: 12) {
                     Button("← Volver") {
-                        selectedBookID = nil
+                        editingDraft = nil
                     }
                     Text(selectedBook.title)
                         .font(.headline)
                     Spacer()
                     Button("Eliminar") {
-                        selectedBookID = nil
+                        editingDraft = nil
                         viewModel.removeBook(id: bookID)
                     }
                 }
@@ -303,8 +304,9 @@ struct BookListView: View {
                         get: { dueDates.dueDate(for: bookID) },
                         set: { dueDates.setDueDate($0, for: bookID) }
                     ),
+                    draft: draft,
                     onDone: {
-                        selectedBookID = nil
+                        editingDraft = nil
                     }
                 )
             } else {
@@ -332,7 +334,9 @@ struct BookListView: View {
                         woodHeight: currentWoodHeight,
                         rowWidth: currentRowWidth,
                         onSelectBook: { id in
-                            selectedBookID = id
+                            if let book = viewModel.book(id: id) {
+                                editingDraft = BookDetailDraft(book: book, dueDate: dueDates.dueDate(for: id))
+                            }
                         }
                     )
                 }
