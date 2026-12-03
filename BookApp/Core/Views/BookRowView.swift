@@ -9,10 +9,26 @@ struct BookRowView: View {
     let dueDate: Date?
     let showDueDates: Bool
     let showPriorities: Bool
-    /// En modo edición es `nil`: no se muestra el botón de marcar para poder arrastrar el libro.
-    let toggleRead: (() -> Void)?
-    /// Acción al pulsar el lomo del libro (usada en SwiftOpenUI sobre el fondo, separada del botón de leído).
+    /// En modo edición es `true`: muestra `⇄` en lugar del indicador de estado.
+    var isReordering: Bool = false
+    /// Acción al pulsar el lomo del libro (usada en SwiftOpenUI para abrir el libro).
     var onSelect: (() -> Void)? = nil
+
+    private var statusSymbolName: String {
+        switch book.status {
+        case .pending: return "circle"
+        case .reading: return "bookmark"
+        case .finished: return "checkmark.circle.fill"
+        }
+    }
+
+    private var windowsStatusGlyph: String {
+        switch book.status {
+        case .pending: return "○"
+        case .reading: return "◐"
+        case .finished: return "✓"
+        }
+    }
 
     /// Formato compacto `dd/MM/yy` (ej. `13/11/26`) para mostrar la fecha completa en vertical sobre el lomo.
     private static func compactDueDate(_ date: Date) -> String {
@@ -44,13 +60,13 @@ struct BookRowView: View {
         let titleLength = max(36.0, cellHeight - reservedHeight)
 
         VStack(spacing: 2) {
-            if let toggleRead {
-                Button(book.isRead ? "✓" : "○", action: toggleRead)
-                    .buttonStyle(.plain)
-                    .foregroundColor(.white)
-            } else {
+            if isReordering {
                 Text("⇄")
                     .bookCaption(color: .white)
+                    .padding(.top, 4)
+            } else {
+                Text(windowsStatusGlyph)
+                    .bookCaption(color: .white.opacity(0.92))
                     .padding(.top, 4)
             }
 
@@ -59,7 +75,7 @@ struct BookRowView: View {
             Text(book.title)
                 .font(.caption)
                 .foregroundColor(.bookInk)
-                .strikethrough(book.isRead)
+                .strikethrough(book.status == .finished)
                 .multilineTextAlignment(.center)
                 .lineLimit(titleLines)
                 .shelfFrame(width: titleLength, height: innerWidth)
@@ -101,7 +117,7 @@ struct BookRowView: View {
                         Text(book.title)
                             .font(.caption)
                             .foregroundColor(.bookInk)
-                            .strikethrough(book.isRead)
+                            .strikethrough(book.status == .finished)
                             .multilineTextAlignment(.center)
                             .lineLimit(titleLines)
                             .shelfFrame(width: titleLength, height: innerWidth)
@@ -109,41 +125,30 @@ struct BookRowView: View {
                     )
 
                 VStack(spacing: 2) {
-                    if let toggleRead {
-                        Button(action: toggleRead) {
-                            Image(systemName: book.isRead ? "checkmark.circle.fill" : "circle")
-                                .foregroundColor(.white.opacity(0.92))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.top, 7)
-                    } else {
+                    if isReordering {
                         Text("⇄")
                             .bookCaption(color: .white.opacity(0.9))
                             .padding(.top, 7)
+                    } else {
+                        Image(systemName: statusSymbolName)
+                            .foregroundColor(.white.opacity(0.92))
+                            .padding(.top, 7)
                     }
 
-                    VStack(spacing: 2) {
-                        Color.clear
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Spacer(minLength: 0)
 
-                        if showDueDates, let dueDate {
-                            Text(dueDate.formatted(date: .numeric, time: .omitted))
-                                .bookCaption(color: .white.opacity(0.88))
-                                .lineLimit(1)
-                                .shelfFrame(width: innerWidth, height: 15)
-                        }
+                    if showDueDates, let dueDate {
+                        Text(dueDate.formatted(date: .numeric, time: .omitted))
+                            .bookCaption(color: .white.opacity(0.88))
+                            .lineLimit(1)
+                            .shelfFrame(width: innerWidth, height: 15)
+                    }
 #if Prioridades
-                        if showPriorities, let priority = book.priority {
-                            Text(priority.rawValue)
-                                .bookCaption(color: .white.opacity(0.92))
-                                .lineLimit(1)
-                                .shelfFrame(width: innerWidth, height: 15)
-                        }
-#endif
-                    }
-#if canImport(SwiftOpenUI)
-                    .onTapGesture {
-                        onSelect?()
+                    if showPriorities, let priority = book.priority {
+                        Text(priority.rawValue)
+                            .bookCaption(color: .white.opacity(0.92))
+                            .lineLimit(1)
+                            .shelfFrame(width: innerWidth, height: 15)
                     }
 #endif
                 }
@@ -155,6 +160,13 @@ struct BookRowView: View {
             .shadow(radius: 2, y: 1)
             .clipped()
         }
+#if !os(iOS) && !os(Windows)
+        .onTapGesture {
+            if !isReordering {
+                onSelect?()
+            }
+        }
+#endif
         .shelfFrame(width: cellWidth, height: cellHeight)
 #endif
     }

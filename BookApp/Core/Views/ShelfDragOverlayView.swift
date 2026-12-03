@@ -301,15 +301,8 @@ struct ShelfDragOverlayView: View {
             context.rectangle(x: bx, y: by, width: geom.width, height: slotHeight)
             context.stroke()
 
-            // Indicador de libro leído o en movimiento
-            context.setColor(r: 1.0, g: 1.0, b: 1.0, a: b.isRead ? 0.95 : 0.45)
-            context.arc(centerX: bx + geom.width / 2.0, centerY: by + 12.0, radius: 4.0)
-            if b.isRead {
-                context.fill()
-            } else {
-                context.setLineWidth(1.5)
-                context.stroke()
-            }
+            // Indicador de estado de lectura: hueco (Pendiente), aro grueso (Leyendo), relleno (Terminado)
+            drawWindowsStatusIndicator(b.status, centerX: bx + geom.width / 2.0, centerY: by + 12.0, in: context)
 
             drawWindowsSpineTitle(b, bx: bx, by: by, width: geom.width, height: slotHeight, in: context)
         }
@@ -379,20 +372,39 @@ struct ShelfDragOverlayView: View {
         context.rectangle(x: fx, y: fy, width: geom.width, height: slotHeight)
         context.stroke()
 #if os(Windows)
-        context.setColor(r: 1.0, g: 1.0, b: 1.0, a: drag.book.isRead ? 0.95 : 0.45)
-        context.arc(centerX: fx + geom.width / 2.0, centerY: fy + 12.0, radius: 4.0)
-        if drag.book.isRead {
-            context.fill()
-        } else {
-            context.setLineWidth(1.5)
-            context.stroke()
-        }
+        drawWindowsStatusIndicator(drag.book.status, centerX: fx + geom.width / 2.0, centerY: fy + 12.0, in: context)
         drawWindowsSpineTitle(drag.book, bx: fx, by: fy, width: geom.width, height: slotHeight, opacity: 0.96, in: context)
 #endif
 #endif
     }
 
 #if os(Windows)
+    private func drawWindowsStatusIndicator(
+        _ status: ReadingStatus,
+        centerX: Double,
+        centerY: Double,
+        in context: DrawingContext
+    ) {
+        switch status {
+        case .pending:
+            context.setColor(r: 1.0, g: 1.0, b: 1.0, a: 0.45)
+            context.setLineWidth(1.5)
+            context.arc(centerX: centerX, centerY: centerY, radius: 4.0)
+            context.stroke()
+        case .reading:
+            context.setColor(r: 1.0, g: 1.0, b: 1.0, a: 0.95)
+            context.setLineWidth(1.5)
+            context.arc(centerX: centerX, centerY: centerY, radius: 4.0)
+            context.stroke()
+            context.arc(centerX: centerX, centerY: centerY, radius: 1.8)
+            context.fill()
+        case .finished:
+            context.setColor(r: 1.0, g: 1.0, b: 1.0, a: 0.95)
+            context.arc(centerX: centerX, centerY: centerY, radius: 4.0)
+            context.fill()
+        }
+    }
+
     private func drawWindowsSpineTitle(
         _ book: Book,
         bx: Double,
@@ -423,7 +435,7 @@ struct ShelfDragOverlayView: View {
             fontSize: 12,
             alignment: .center,
             lineLimit: titleLines,
-            strikethrough: book.isRead
+            strikethrough: book.status == .finished
         )
         context.restore()
     }

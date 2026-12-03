@@ -9,6 +9,7 @@ struct AddBookView: View {
     @State private var author: String = ""
     @State private var totalPagesText: String = ""
     @State private var coverColor: BookColor = .blue
+    @State private var status: ReadingStatus = .pending
 
     let onCreate: (Book) -> Void
     var onCancel: () -> Void = {}
@@ -72,6 +73,11 @@ struct AddBookView: View {
                         Text(color.rawValue).tag(color)
                     }
                 }
+                Picker("Estado", selection: $status) {
+                    ForEach(ReadingStatus.allCases) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }
             }
         }
     }
@@ -83,7 +89,8 @@ struct AddBookView: View {
             title: trimmedTitle,
             author: trimmedAuthor.isEmpty ? nil : trimmedAuthor,
             totalPages: pages,
-            coverColor: coverColor
+            coverColor: coverColor,
+            status: status
         )
         onCreate(book)
         dismiss()

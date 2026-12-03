@@ -13,7 +13,7 @@ final class BookEntity {
     var author: String?
     var totalPages: Int?
     var coverColor: BookColor
-    var isRead: Bool
+    var status: ReadingStatus
     var priority: Priority?
     var shelfRow: Int?
     var shelfCol: Int?
@@ -26,7 +26,7 @@ final class BookEntity {
         author = book.author
         totalPages = book.totalPages
         coverColor = book.coverColor
-        isRead = book.isRead
+        status = book.status
         priority = book.priority
         shelfRow = book.shelfRow
         shelfCol = book.shelfCol
@@ -39,7 +39,7 @@ final class BookEntity {
         author = book.author
         totalPages = book.totalPages
         coverColor = book.coverColor
-        isRead = book.isRead
+        status = book.status
         priority = book.priority
         shelfRow = book.shelfRow
         shelfCol = book.shelfCol
@@ -54,7 +54,7 @@ final class BookEntity {
             author: author,
             totalPages: totalPages,
             coverColor: coverColor,
-            isRead: isRead,
+            status: status,
             priority: priority,
             shelfRow: shelfRow,
             shelfCol: shelfCol
