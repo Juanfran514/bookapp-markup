@@ -19,7 +19,7 @@ let package = Package(
         .trait(name: "Prioridades", description: "Característica opcional: prioridad del libro"),
     ],
     dependencies: [
-        .package(path: "../openswiftui/SwiftOpenUI"),
+        .package(url: "https://github.com/ualacg019/SwiftOpenUI.git", branch: "develop"),
     ],
     targets: [
         // Sustituye al SwiftUI de Apple: `import SwiftUI` trae SwiftOpenUI y su backend.
