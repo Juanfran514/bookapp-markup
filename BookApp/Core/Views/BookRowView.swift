@@ -11,7 +11,7 @@ struct BookRowView: View {
     let showPriorities: Bool
     /// En modo edición es `nil`: no se muestra el botón de marcar para poder arrastrar el libro.
     let toggleRead: (() -> Void)?
-    /// Acción al pulsar para abrir el detalle del libro (usado en Windows para evitar NavigationLink anidado).
+    /// Acción al pulsar el lomo del libro (usada en SwiftOpenUI sobre el fondo, separada del botón de leído).
     var onSelect: (() -> Void)? = nil
 
     var body: some View {
@@ -21,53 +21,55 @@ struct BookRowView: View {
         let titleLines = cardWidth < 38.0 ? 1 : 2
 
 #if os(Windows)
-        // En Win32 (SwiftOpenUI), usamos Button de Text (FlatButtonState) para respetar
-        // .buttonStyle(.plain) y heredar el color del lomo sin caja gris de CustomButton.
-        VStack(spacing: 4) {
-            if let toggleRead {
-                Button(book.isRead ? "✓" : "○", action: toggleRead)
+        // En Win32 (SwiftOpenUI), usamos una jerarquía ligera sin sombras ni capas extra,
+        // centrando el lomo de grosor variable dentro de su celda fija `cellWidth`.
+        ZStack {
+            VStack(spacing: 4) {
+                if let toggleRead {
+                    Button(action: toggleRead) {
+                        Image(systemName: book.isRead ? "checkmark.circle.fill" : "circle")
+                            .foregroundColor(.white)
+                    }
                     .buttonStyle(.plain)
-                    .foregroundColor(.white)
                     .padding(.top, 6)
-            } else {
-                Text("⇄")
-                    .bookCaption(color: .white)
-                    .padding(.top, 6)
-            }
+                } else {
+                    Text("⇄")
+                        .bookCaption(color: .white)
+                        .padding(.top, 6)
+                }
 
-            Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-            Text(book.title)
-                .font(.caption)
-                .foregroundColor(.bookInk)
-                .strikethrough(book.isRead)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .shelfFrame(width: innerWidth, height: max(40.0, cellHeight - 60.0))
+                Text(book.title)
+                    .font(.caption)
+                    .foregroundColor(.bookInk)
+                    .strikethrough(book.isRead)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(titleLines)
+                    .shelfFrame(width: innerWidth, height: max(40.0, cellHeight - 60.0))
+                    .onTapGesture {
+                        onSelect?()
+                    }
 
-            Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-            if showDueDates, let dueDate {
-                Text(dueDate.formatted(date: .numeric, time: .omitted))
-                    .bookCaption(color: .white.opacity(0.9))
-                    .lineLimit(1)
-            }
+                if showDueDates, let dueDate {
+                    Text(dueDate.formatted(date: .numeric, time: .omitted))
+                        .bookCaption(color: .white.opacity(0.9))
+                        .lineLimit(1)
+                }
 #if Prioridades
-            if showPriorities, let priority = book.priority {
-                Text(priority.rawValue)
-                    .bookCaption(color: .white.opacity(0.92))
-                    .lineLimit(1)
-            }
+                if showPriorities, let priority = book.priority {
+                    Text(priority.rawValue)
+                        .bookCaption(color: .white.opacity(0.92))
+                        .lineLimit(1)
+                }
 #endif
-            if let onSelect {
-                Button("Ver", action: onSelect)
-                    .buttonStyle(.plain)
-                    .foregroundColor(.white)
             }
+            .padding(.bottom, 6)
+            .shelfFrame(width: cardWidth, height: cellHeight)
+            .background(book.coverColor.color)
         }
-        .padding(.bottom, 6)
-        .shelfFrame(width: cardWidth, height: cellHeight)
-        .background(book.coverColor.color)
         .shelfFrame(width: cellWidth, height: cellHeight)
 #else
         let cardHeight = max(60.0, cellHeight - 4.0)
@@ -103,20 +105,28 @@ struct BookRowView: View {
                             .padding(.top, 7)
                     }
 
-                    Spacer(minLength: 0)
+                    VStack(spacing: 2) {
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if showDueDates, let dueDate {
-                        Text(dueDate.formatted(date: .numeric, time: .omitted))
-                            .bookCaption(color: .white.opacity(0.88))
-                            .lineLimit(1)
-                            .shelfFrame(width: innerWidth, height: 15)
-                    }
+                        if showDueDates, let dueDate {
+                            Text(dueDate.formatted(date: .numeric, time: .omitted))
+                                .bookCaption(color: .white.opacity(0.88))
+                                .lineLimit(1)
+                                .shelfFrame(width: innerWidth, height: 15)
+                        }
 #if Prioridades
-                    if showPriorities, let priority = book.priority {
-                        Text(priority.rawValue)
-                            .bookCaption(color: .white.opacity(0.92))
-                            .lineLimit(1)
-                            .shelfFrame(width: innerWidth, height: 15)
+                        if showPriorities, let priority = book.priority {
+                            Text(priority.rawValue)
+                                .bookCaption(color: .white.opacity(0.92))
+                                .lineLimit(1)
+                                .shelfFrame(width: innerWidth, height: 15)
+                        }
+#endif
+                    }
+#if canImport(SwiftOpenUI)
+                    .onTapGesture {
+                        onSelect?()
                     }
 #endif
                 }

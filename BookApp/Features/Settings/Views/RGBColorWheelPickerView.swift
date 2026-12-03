@@ -22,13 +22,8 @@ private struct ColorWheelCanvasView: View {
     @State private var hue: Double
     @State private var saturation: Double
 
-#if os(Windows)
-    private let wheelSize: Double = 136
-    private let wheelRadius: Double = 58
-#else
     private let wheelSize: Double = 220
     private let wheelRadius: Double = 96
-#endif
 
     init(
         brightness: Double,
@@ -254,64 +249,6 @@ struct RGBColorWheelPickerView: View {
 
     var body: some View {
         let rgb = currentRGB
-#if os(Windows)
-        // En Win32, win32PresentSheet crea una ventana exterior de 400x300 pt (~384x255 útiles).
-        // Usamos disposición horizontal (rueda a la izquierda, brillo y botones a la derecha)
-        // para que Cancelar y Guardar queden siempre visibles.
-        HStack(alignment: .center, spacing: 14) {
-            ColorWheelCanvasView(
-                brightness: brightness,
-                initialHue: hue,
-                initialSaturation: saturation,
-                onPick: { newHue, newSat in
-                    hue = newHue
-                    saturation = newSat
-                }
-            )
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Rectangle()
-                        .fill(currentColor)
-                        .frame(width: 24, height: 24)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title)
-                            .font(.headline)
-                        Text("RGB(\(Int((rgb.r * 255).rounded())), \(Int((rgb.g * 255).rounded())), \(Int((rgb.b * 255).rounded())))")
-                            .bookCaption()
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text("Brillo")
-                            .bookCaption()
-                        Spacer()
-                        Text("\(Int((brightness * 100).rounded()))%")
-                            .bookCaption()
-                    }
-                    Slider(value: $brightness, in: 0.05...1.0, step: 0.01)
-                }
-
-                Spacer(minLength: 0)
-
-                HStack {
-                    Button("Cancelar") {
-                        onCancel()
-                        dismiss()
-                    }
-                    Spacer()
-                    Button("Guardar") {
-                        let finalRGB = currentRGB
-                        onSave(finalRGB.r, finalRGB.g, finalRGB.b)
-                        dismiss()
-                    }
-                }
-            }
-        }
-        .padding(12)
-#else
         VStack(spacing: 16) {
             HStack(spacing: 12) {
                 Rectangle()
@@ -364,7 +301,6 @@ struct RGBColorWheelPickerView: View {
         }
         .padding(20)
         .frame(width: 300, height: 390)
-#endif
     }
 
     // MARK: - Conversión RGB <-> HSV
