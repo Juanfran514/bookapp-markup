@@ -4,20 +4,25 @@ import SwiftUI
 #if os(Windows)
 /// Almacén mutable sin `@Observable` para que editar campos en Win32
 /// no dispare un `WM_SWIFTUI_REBUILD` en cada tecla ni destruya los controles.
-private final class BookDetailDraft {
+final class BookDetailDraft {
+    let bookID: UUID
     var title: String
     var author: String
     var totalPagesText: String
     var coverColor: BookColor
     var isRead: Bool
+    var hasDueDate: Bool
     var dueDate: Date?
+    var showTitleError: Bool = false
 
     init(book: Book, dueDate: Date?) {
+        self.bookID = book.id
         self.title = book.title
         self.author = book.author ?? ""
         self.totalPagesText = book.totalPages.map(String.init) ?? ""
         self.coverColor = book.coverColor
         self.isRead = book.isRead
+        self.hasDueDate = (dueDate != nil)
         self.dueDate = dueDate
     }
 }
@@ -30,24 +35,26 @@ struct BookDetailView: View {
     @Binding var book: Book
     @Binding var dueDate: Date?
 #if os(Windows)
+    let draft: BookDetailDraft
     var onDone: (() -> Void)? = nil
-    @State private var draft: BookDetailDraft
-    @State private var hasDueDate: Bool
-    @State private var showTitleError = false
+    @State private var uiRevision: Int = 0
 
-    init(book: Binding<Book>, dueDate: Binding<Date?>, onDone: (() -> Void)? = nil) {
+    init(
+        book: Binding<Book>,
+        dueDate: Binding<Date?>,
+        draft: BookDetailDraft? = nil,
+        onDone: (() -> Void)? = nil
+    ) {
         _book = book
         _dueDate = dueDate
         self.onDone = onDone
-        let currentBook = book.wrappedValue
-        let currentDueDate = dueDate.wrappedValue
-        _draft = State(wrappedValue: BookDetailDraft(book: currentBook, dueDate: currentDueDate))
-        _hasDueDate = State(wrappedValue: currentDueDate != nil)
+        self.draft = draft ?? BookDetailDraft(book: book.wrappedValue, dueDate: dueDate.wrappedValue)
     }
 #endif
 
     var body: some View {
 #if os(Windows)
+        let _ = uiRevision
         VStack(alignment: .leading, spacing: 10) {
             TextField("Título del libro", text: Binding(
                 get: { draft.title },
@@ -74,20 +81,21 @@ struct BookDetailView: View {
                 set: { draft.isRead = $0 }
             ))
             Toggle("Fecha de vencimiento", isOn: Binding(
-                get: { hasDueDate },
+                get: { draft.hasDueDate },
                 set: { newValue in
-                    hasDueDate = newValue
+                    draft.hasDueDate = newValue
                     draft.dueDate = newValue ? (draft.dueDate ?? Date()) : nil
+                    uiRevision &+= 1
                 }
             ))
-            if hasDueDate {
+            if draft.hasDueDate {
                 DatePicker("Vence", selection: Binding(
                     get: { draft.dueDate ?? Date() },
                     set: { draft.dueDate = $0 }
                 ))
             }
 
-            if showTitleError {
+            if draft.showTitleError {
                 Text("Introduce un título para guardar.")
                     .bookCaption(color: .red)
             }
@@ -99,10 +107,11 @@ struct BookDetailView: View {
                 Button("Guardar") {
                     let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmedTitle.isEmpty else {
-                        showTitleError = true
+                        draft.showTitleError = true
+                        uiRevision &+= 1
                         return
                     }
-                    showTitleError = false
+                    draft.showTitleError = false
                     let trimmedAuthor = draft.author.trimmingCharacters(in: .whitespacesAndNewlines)
                     let pages = Int(draft.totalPagesText.trimmingCharacters(in: .whitespacesAndNewlines))
                     var updated = book
@@ -112,7 +121,7 @@ struct BookDetailView: View {
                     updated.coverColor = draft.coverColor
                     updated.isRead = draft.isRead
                     book = updated
-                    dueDate = hasDueDate ? (draft.dueDate ?? Date()) : nil
+                    dueDate = draft.hasDueDate ? (draft.dueDate ?? Date()) : nil
                     onDone?()
                 }
             }
