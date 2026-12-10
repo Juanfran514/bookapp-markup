@@ -6,6 +6,9 @@ import CoreGraphics
 
 private final class OpeningTimerHolder {
     var timer: Timer?
+    var startDate: Date?
+    var hasStarted = false
+    var hasFinished = false
 
     func invalidate() {
         timer?.invalidate()
@@ -32,10 +35,9 @@ struct BookOpeningAnimationView: View {
 
     @State private var progress: Double = 0.0
     @State private var timerHolder = OpeningTimerHolder()
-    @State private var finished = false
 
-    private let canvasWidth: Double = 580
-    private let canvasHeight: Double = 380
+    private let canvasWidth: Double
+    private let canvasHeight: Double
 
     init(
         subtitle: String,
@@ -44,6 +46,8 @@ struct BookOpeningAnimationView: View {
         ribbonColor: Color,
         spineThicknessFactor: Double = 0.78,
         emblem: BookOpeningEmblem = .book,
+        canvasWidth: Double = 540,
+        canvasHeight: Double = 360,
         onFinished: @escaping () -> Void
     ) {
         self.subtitle = subtitle
@@ -52,10 +56,17 @@ struct BookOpeningAnimationView: View {
         self.ribbonColor = ribbonColor
         self.spineThicknessFactor = spineThicknessFactor
         self.emblem = emblem
+        self.canvasWidth = canvasWidth
+        self.canvasHeight = canvasHeight
         self.onFinished = onFinished
     }
 
-    init(book: Book, onFinished: @escaping () -> Void) {
+    init(
+        book: Book,
+        canvasWidth: Double = 540,
+        canvasHeight: Double = 360,
+        onFinished: @escaping () -> Void
+    ) {
         self.init(
             subtitle: "Abriendo «\(book.title)»…",
             coverRGB: book.coverColor.rgb,
@@ -63,14 +74,14 @@ struct BookOpeningAnimationView: View {
             ribbonColor: book.coverColor.color,
             spineThicknessFactor: book.spineThicknessFactor,
             emblem: .book,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
             onFinished: onFinished
         )
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Spacer(minLength: 0)
-
+        VStack(alignment: .center, spacing: 12) {
 #if !canImport(SwiftOpenUI)
             Canvas { context, size in
                 let w = Double(size.width)
@@ -100,11 +111,8 @@ struct BookOpeningAnimationView: View {
 #endif
 
             Text(subtitle)
-                .bookCaption()
-
-            Spacer(minLength: 0)
+                .bookCaption(color: .white)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             startAnimation()
         }
@@ -114,20 +122,26 @@ struct BookOpeningAnimationView: View {
     }
 
     private func startAnimation() {
+        guard !timerHolder.hasStarted, !timerHolder.hasFinished else { return }
+        timerHolder.hasStarted = true
+        timerHolder.startDate = Date()
         timerHolder.invalidate()
         progress = 0.0
-        finished = false
 
 #if os(Windows)
         let fps: Double = 20.0
-        let duration: Double = 0.55
+        let duration: Double = 0.42
 #else
-        let fps: Double = 60.0
-        let duration: Double = 0.68
+        let fps: Double = 24.0
+        let duration: Double = 0.40
 #endif
-        let step = 1.0 / (fps * duration)
         timerHolder.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / fps, repeats: true) { _ in
-            let next = min(1.0, progress + step)
+            guard !timerHolder.hasFinished else {
+                timerHolder.invalidate()
+                return
+            }
+            let elapsed = Date().timeIntervalSince(timerHolder.startDate ?? Date())
+            let next = min(1.0, max(0.0, elapsed / duration))
             progress = next
             if next >= 1.0 {
                 completeAnimation()
@@ -136,8 +150,8 @@ struct BookOpeningAnimationView: View {
     }
 
     private func completeAnimation() {
-        guard !finished else { return }
-        finished = true
+        guard !timerHolder.hasFinished else { return }
+        timerHolder.hasFinished = true
         timerHolder.invalidate()
         progress = 1.0
         onFinished()

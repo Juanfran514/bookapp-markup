@@ -24,6 +24,8 @@ private let shelfThemePresets: [ShelfThemePreset] = [
 /// Pantalla de Ajustes: en escritorio se abre con animación 3D como un libro a doble página
 /// (preferencias en la página izquierda y taller de estantería en vivo en la derecha).
 struct SettingsView: View {
+    var popupWidth: Double? = nil
+    var popupHeight: Double? = nil
     @Environment(AppConfig.self) private var config
     @State private var activeColorPicker: ColorPickerTarget?
 #if !os(iOS)
@@ -47,16 +49,37 @@ struct SettingsView: View {
                     darkCoverRGB: Color.settingsCoverDarkRGB,
                     ribbonColor: .bookAccent,
                     spineThicknessFactor: 0.80,
-                    emblem: .settings
+                    emblem: .settings,
+                    canvasWidth: min(500.0, max(320.0, (popupWidth ?? 540.0) - 40.0)),
+                    canvasHeight: min(320.0, max(240.0, (popupHeight ?? 400.0) - 80.0))
                 ) {
                     hasOpened = true
                 }
             } else {
-                openSettingsSpread(config: config)
+                ZStack(alignment: .center) {
+                    openSettingsSpread(config: config)
+
+                    if let target = activeColorPicker {
+                        ZStack(alignment: .center) {
+                            VStack(spacing: 0) {
+                                Color.black
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .opacity(0.35)
+                            .cornerRadius(12)
+                            .onTapGesture {
+                                activeColorPicker = nil
+                            }
+
+                            colorPickerSheet(for: target)
+                                .background(Color.bookPaper)
+                                .cornerRadius(12)
+                        }
+                        .shelfFrame(width: popupWidth ?? 760.0, height: popupHeight ?? 520.0)
+                    }
+                }
+                .shelfFrame(width: popupWidth ?? 760.0, height: popupHeight ?? 520.0)
             }
-        }
-        .sheet(item: $activeColorPicker) { target in
-            colorPickerSheet(for: target)
         }
 #endif
     }
@@ -111,6 +134,11 @@ struct SettingsView: View {
 #else
     private func openSettingsSpread(config: AppConfig) -> some View {
         @Bindable var config = config
+        let totalW = popupWidth ?? 760.0
+        let totalH = popupHeight ?? 520.0
+        let innerH = max(300.0, totalH - 16.0)
+        let pageW = max(240.0, ((totalW - 16.0 - 10.0) / 2.0).rounded(.down))
+
         return HStack(spacing: 0) {
             // Página izquierda: Preferencias y Almacenamiento
             ScrollView {
@@ -167,13 +195,14 @@ struct SettingsView: View {
                         Spacer()
                     }
                 }
-                .padding(18)
+                .padding(16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .shelfFrame(width: pageW, height: innerH)
             .background(Color.bookPaper)
 
             // Pliegue central con marcapáginas azul cobalto
             settingsGutter
+                .shelfFrame(width: 10.0, height: innerH)
 
             // Página derecha: Taller de estantería
             ScrollView {
@@ -234,16 +263,15 @@ struct SettingsView: View {
                             .bookCaption(color: Color.bookInkDark.opacity(0.5))
                     }
                 }
-                .padding(18)
+                .padding(16)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .shelfFrame(width: pageW, height: innerH)
             .background(Color.bookPaper)
         }
         .padding(8)
         .background(Color.settingsCover)
-        .cornerRadius(10)
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .cornerRadius(12)
+        .shelfFrame(width: totalW, height: totalH)
     }
 
     private var leftPageHeader: some View {

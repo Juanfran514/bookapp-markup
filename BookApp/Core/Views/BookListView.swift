@@ -16,9 +16,9 @@ private struct ShelfRow: Identifiable {
     let segments: [ShelfSegment]
 }
 
-private enum ActiveScreen: Equatable {
-    case shelf
+private enum ActivePopup: Equatable {
     case book(UUID)
+    case addBook
     case settings
 }
 
@@ -209,14 +209,19 @@ private struct ShelfGridContentView: View {
 
 struct BookListView: View {
     @State private var viewModel: BookListViewModel
-    @State private var showingAddBook = false
     @State private var isReordering = false
-    @State private var activeScreen: ActiveScreen = .shelf
+#if os(iOS)
+    @State private var showingAddBook = false
+#else
+    @State private var activePopup: ActivePopup? = nil
+#endif
 #if os(Windows)
     @State private var editingDraft: BookDetailDraft?
     @State private var containerWidth: Double = 760
+    @State private var containerHeight: Double = 560
 #else
     @State private var containerWidth: Double = 650
+    @State private var containerHeight: Double = 560
 #endif
     /// La configuración la crea la app y llega por el entorno: es la misma que edita Ajustes.
     @Environment(AppConfig.self) private var config
@@ -304,9 +309,8 @@ struct BookListView: View {
             .navigationTitle("Libros")
         }
 #else
-        VStack(alignment: .leading, spacing: 0) {
-            switch activeScreen {
-            case .shelf:
+        ZStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 0) {
                 shelfHeader
 
                 if isReordering {
@@ -326,7 +330,7 @@ struct BookListView: View {
                             if let book = viewModel.book(id: id) {
                                 editingDraft = BookDetailDraft(book: book, dueDate: dueDates.dueDate(for: id))
                             }
-                            activeScreen = .book(id)
+                            activePopup = .book(id)
                         }
                     )
                     .background(config.shelfBackgroundColor)
@@ -334,8 +338,9 @@ struct BookListView: View {
 #else
                 ZStack(alignment: .topLeading) {
                     GeometryReader { geo in
-                        let measured = Double(geo.size.width)
-                        let _ = updateWidthIfNeeded(measured)
+                        let measuredW = Double(geo.size.width)
+                        let measuredH = Double(geo.size.height)
+                        let _ = updateSizeIfNeeded(width: measuredW, height: measuredH)
                         Color.clear
                     }
 
@@ -348,7 +353,7 @@ struct BookListView: View {
                             woodHeight: currentWoodHeight,
                             rowWidth: currentRowWidth,
                             onSelectBook: { id in
-                                activeScreen = .book(id)
+                                activePopup = .book(id)
                             }
                         )
                     }
@@ -356,74 +361,27 @@ struct BookListView: View {
                 }
                 .frame(minWidth: 0, maxWidth: .infinity)
 #endif
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(config.shelfBackgroundColor)
 
-            case .book(let bookID):
-                if let selectedBook = viewModel.book(id: bookID) {
-                    subscreenBar(title: selectedBook.title) {
-                        Button("Eliminar libro") {
-#if os(Windows)
-                            editingDraft = nil
-#endif
-                            activeScreen = .shelf
-                            viewModel.removeBook(id: bookID)
-                        }
-                        .buttonStyle(.bordered)
+            if let popup = activePopup {
+                ZStack(alignment: .center) {
+                    VStack(spacing: 0) {
+                        Color.black
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(0.45)
+                    .onTapGesture {
+                        closePopup()
                     }
 
-#if os(Windows)
-                    BookDetailView(
-                        book: Binding(
-                            get: { viewModel.book(id: bookID) ?? selectedBook },
-                            set: { viewModel.updateBook($0) }
-                        ),
-                        dueDate: Binding(
-                            get: { dueDates.dueDate(for: bookID) },
-                            set: { dueDates.setDueDate($0, for: bookID) }
-                        ),
-                        draft: editingDraft,
-                        onDone: {
-                            editingDraft = nil
-                            activeScreen = .shelf
-                        }
-                    )
-#else
-                    BookDetailView(
-                        book: Binding(
-                            get: { viewModel.book(id: bookID) ?? selectedBook },
-                            set: { viewModel.updateBook($0) }
-                        ),
-                        dueDate: Binding(
-                            get: { dueDates.dueDate(for: bookID) },
-                            set: { dueDates.setDueDate($0, for: bookID) }
-                        ),
-                        onDone: {
-                            activeScreen = .shelf
-                        }
-                    )
-#endif
-                } else {
-                    subscreenBar(title: "Libro no encontrado") {}
-                    Spacer()
+                    popupContent(for: popup, width: popupWidth, height: popupHeight)
                 }
-
-            case .settings:
-                subscreenBar(title: "Ajustes") {}
-                SettingsView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(config.shelfBackgroundColor)
-        .sheet(isPresented: $showingAddBook) {
-            AddBookView(
-                onCreate: { newBook in
-                    showingAddBook = false
-                    viewModel.addBook(newBook)
-                },
-                onCancel: {
-                    showingAddBook = false
-                }
-            )
-        }
 #endif
     }
 
@@ -460,20 +418,25 @@ struct BookListView: View {
                 .buttonStyle(isReordering ? .borderedProminent : .bordered)
 
                 Button("+ Nuevo") {
+#if os(iOS)
                     showingAddBook = true
+#else
+                    isReordering = false
+                    activePopup = .addBook
+#endif
                 }
                 .buttonStyle(.borderedProminent)
 
 #if os(Windows)
                 Button("⚙") {
                     isReordering = false
-                    activeScreen = .settings
+                    activePopup = .settings
                 }
                 .buttonStyle(.bordered)
 #else
                 Button {
                     isReordering = false
-                    activeScreen = .settings
+                    activePopup = .settings
                 } label: {
                     Image(systemName: "gearshape")
                 }
@@ -511,31 +474,123 @@ struct BookListView: View {
         .padding(.bottom, 8)
     }
 
-    private func subscreenBar<Trailing: View>(
-        title: String,
-        @ViewBuilder trailing: () -> Trailing
-    ) -> some View {
-        HStack(spacing: 10) {
-            Button("‹ Volver a la estantería") {
-#if os(Windows)
-                editingDraft = nil
-#endif
-                activeScreen = .shelf
-            }
-            .buttonStyle(.bordered)
-
-            Text(title)
-                .font(.headline)
-                .foregroundColor(.bookInkDark)
-                .lineLimit(1)
-
-            Spacer()
-
-            trailing()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+#if !os(iOS)
+    private var popupWidth: Double {
+        let maxAllowed = max(520.0, containerWidth - 32.0)
+        return min(860.0, min(maxAllowed, max(640.0, (containerWidth * 0.86).rounded())))
     }
+
+    private var popupHeight: Double {
+        let maxAllowed = max(400.0, containerHeight - 32.0)
+        return min(600.0, min(maxAllowed, max(440.0, (containerHeight * 0.88).rounded())))
+    }
+
+    @ViewBuilder
+    private func popupContent(for popup: ActivePopup, width: Double, height: Double) -> some View {
+        switch popup {
+        case .book(let bookID):
+            if let selectedBook = viewModel.book(id: bookID) {
+#if os(Windows)
+                BookDetailView(
+                    book: Binding(
+                        get: { viewModel.book(id: bookID) ?? selectedBook },
+                        set: { viewModel.updateBook($0) }
+                    ),
+                    dueDate: Binding(
+                        get: { dueDates.dueDate(for: bookID) },
+                        set: { dueDates.setDueDate($0, for: bookID) }
+                    ),
+                    draft: editingDraft,
+                    popupWidth: width,
+                    popupHeight: height,
+                    onDelete: {
+                        closePopup()
+                        viewModel.removeBook(id: bookID)
+                    },
+                    onDone: {
+                        closePopup()
+                    }
+                )
+#else
+                BookDetailView(
+                    book: Binding(
+                        get: { viewModel.book(id: bookID) ?? selectedBook },
+                        set: { viewModel.updateBook($0) }
+                    ),
+                    dueDate: Binding(
+                        get: { dueDates.dueDate(for: bookID) },
+                        set: { dueDates.setDueDate($0, for: bookID) }
+                    ),
+                    popupWidth: width,
+                    popupHeight: height,
+                    onDelete: {
+                        closePopup()
+                        viewModel.removeBook(id: bookID)
+                    },
+                    onDone: {
+                        closePopup()
+                    }
+                )
+#endif
+            } else {
+                VStack(spacing: 12) {
+                    Text("Libro no encontrado")
+                        .font(.headline)
+                        .foregroundColor(.bookInkDark)
+                    Button("Cerrar") {
+                        closePopup()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(24)
+                .background(Color.bookPaper)
+                .cornerRadius(12)
+            }
+
+        case .addBook:
+            AddBookView(
+                popupWidth: width,
+                popupHeight: height,
+                onCreate: { newBook in
+                    closePopup()
+                    viewModel.addBook(newBook)
+                },
+                onCancel: {
+                    closePopup()
+                }
+            )
+
+        case .settings:
+            SettingsView(
+                popupWidth: width,
+                popupHeight: height
+            )
+        }
+    }
+
+    private func closePopup() {
+#if os(Windows)
+        editingDraft = nil
+#endif
+        activePopup = nil
+    }
+
+    private func updateSizeIfNeeded(width: Double, height: Double) {
+        guard activePopup == nil else { return }
+        let widthChanged = width > 100 && abs(width - containerWidth) >= 4.0
+        let heightChanged = height > 100 && abs(height - containerHeight) >= 4.0
+        guard widthChanged || heightChanged else { return }
+        DispatchQueue.main.async {
+            guard activePopup == nil else { return }
+            if width > 100 && abs(width - containerWidth) >= 4.0 {
+                containerWidth = width
+            }
+            if height > 100 && abs(height - containerHeight) >= 4.0 {
+                containerHeight = height
+            }
+        }
+    }
+#endif
 
     private func updateWidthIfNeeded(_ measured: Double) {
         guard measured > 100, abs(measured - containerWidth) >= 2.0 else { return }

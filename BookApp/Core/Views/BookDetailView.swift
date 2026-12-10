@@ -34,6 +34,9 @@ final class BookDetailDraft {
 struct BookDetailView: View {
     @Binding var book: Book
     @Binding var dueDate: Date?
+    var popupWidth: Double? = nil
+    var popupHeight: Double? = nil
+    var onDelete: (() -> Void)? = nil
     var onDone: (() -> Void)? = nil
 
 #if os(Windows)
@@ -61,17 +64,33 @@ struct BookDetailView: View {
         book: Binding<Book>,
         dueDate: Binding<Date?>,
         draft: BookDetailDraft? = nil,
+        popupWidth: Double? = nil,
+        popupHeight: Double? = nil,
+        onDelete: (() -> Void)? = nil,
         onDone: (() -> Void)? = nil
     ) {
         _book = book
         _dueDate = dueDate
+        self.popupWidth = popupWidth
+        self.popupHeight = popupHeight
+        self.onDelete = onDelete
         self.onDone = onDone
         self.draft = draft ?? BookDetailDraft(book: book.wrappedValue, dueDate: dueDate.wrappedValue)
     }
 #else
-    init(book: Binding<Book>, dueDate: Binding<Date?>, onDone: (() -> Void)? = nil) {
+    init(
+        book: Binding<Book>,
+        dueDate: Binding<Date?>,
+        popupWidth: Double? = nil,
+        popupHeight: Double? = nil,
+        onDelete: (() -> Void)? = nil,
+        onDone: (() -> Void)? = nil
+    ) {
         _book = book
         _dueDate = dueDate
+        self.popupWidth = popupWidth
+        self.popupHeight = popupHeight
+        self.onDelete = onDelete
         self.onDone = onDone
         let current = book.wrappedValue
         _title = State(wrappedValue: current.title)
@@ -143,14 +162,18 @@ struct BookDetailView: View {
     var body: some View {
         Group {
             if !hasOpened {
-                BookOpeningAnimationView(book: book) {
+                BookOpeningAnimationView(
+                    book: book,
+                    canvasWidth: min(500.0, max(320.0, (popupWidth ?? 540.0) - 40.0)),
+                    canvasHeight: min(320.0, max(240.0, (popupHeight ?? 400.0) - 80.0))
+                ) {
                     hasOpened = true
                 }
             } else {
                 openBookSpread
             }
         }
-#if !os(Windows)
+#if os(iOS)
         .navigationTitle(trimmedTitle.isEmpty ? book.title : trimmedTitle)
 #endif
     }
@@ -164,6 +187,10 @@ struct BookDetailView: View {
         let accent = currentCoverColor.color
         let displayTitle = trimmedTitle.isEmpty ? book.title : trimmedTitle
         let trimmedAuthor = currentAuthorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let totalW = popupWidth ?? 760.0
+        let totalH = popupHeight ?? 520.0
+        let innerH = max(300.0, totalH - 16.0)
+        let pageW = max(240.0, ((totalW - 16.0 - 10.0) / 2.0).rounded(.down))
 
         return HStack(spacing: 0) {
             // Página izquierda: ficha, selector de estado y formulario
@@ -185,10 +212,16 @@ struct BookDetailView: View {
 
                     Spacer(minLength: 8)
 
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("p. 1")
                             .bookCaption(color: Color.bookInkDark.opacity(0.5))
                         Spacer()
+                        if let onDelete {
+                            Button("Eliminar") {
+                                onDelete()
+                            }
+                            .buttonStyle(.bordered)
+                        }
                         Button("Guardar") {
                             saveChanges()
                         }
@@ -198,23 +231,37 @@ struct BookDetailView: View {
 #endif
                     }
                 }
-                .padding(18)
+                .padding(16)
             }
+#if os(iOS)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+#else
+            .shelfFrame(width: pageW, height: innerH)
+#endif
             .background(Color.bookPaper)
 
             // Pliegue central del lomo (gutter)
             bookGutter(accent: accent)
+#if !os(iOS)
+                .shelfFrame(width: 10.0, height: innerH)
+#endif
 
             // Página derecha: cuaderno de notas
             BookNotesPageView(bookTitle: displayTitle, accentColor: accent)
+#if os(iOS)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+#else
+                .shelfFrame(width: pageW, height: innerH)
+#endif
         }
         .padding(8)
         .background(accent)
-        .cornerRadius(10)
-        .padding(12)
+        .cornerRadius(12)
+#if os(iOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+#else
+        .shelfFrame(width: totalW, height: totalH)
+#endif
     }
 
     private func leftPageHeader(title: String, author: String, accent: Color) -> some View {
