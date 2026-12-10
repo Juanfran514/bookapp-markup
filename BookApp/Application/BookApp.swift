@@ -5,7 +5,9 @@ import SwiftUI
 struct BookApp: App {
     /// Una sola configuración para toda la app: la comparten Libros y Ajustes.
     @State private var config = AppConfig()
+#if os(iOS)
     @State private var selection: String? = "libros"
+#endif
     @State private var dueDates: DueDatePlugin
 
     /// Los plugins se crean y se registran una sola vez, al arrancar la app.
@@ -29,35 +31,10 @@ struct BookApp: App {
             .environment(config)
             .environment(dueDates)
 #else
-            NavigationSplitView {
-#if os(Windows)
-                List(selection: $selection) {
-                    NavigationLink(selection == "libros" ? "▸ Libros" : "  Libros", value: "libros")
-                    NavigationLink(selection == "ajustes" ? "▸ Ajustes" : "  Ajustes", value: "ajustes")
-                }
-#else
-                List(selection: $selection) {
-                    NavigationLink(value: "libros") {
-                        Label("Libros", systemImage: "books.vertical")
-                    }
-                    NavigationLink(value: "ajustes") {
-                        Label("Ajustes", systemImage: "gearshape")
-                    }
-                }
-#endif
-            } detail: {
-                switch selection {
-                case "libros":
-                    // La lista se crea al elegir Libros, con el almacenamiento elegido en Ajustes.
-                    BookListView(storageProvider: config.storageType.makeProvider())
-                case "ajustes":
-                    SettingsView()
-                default:
-                    Text("Elige una opción")
-                }
-            }
-            .environment(config)
-            .environment(dueDates)
+            BookListView(storageProvider: config.storageType.makeProvider())
+                .id(config.storageType)
+                .environment(config)
+                .environment(dueDates)
 #endif
         }
     }
