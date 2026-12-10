@@ -244,7 +244,6 @@ struct AddBookView: View {
         .padding(8)
         .background(accent)
         .cornerRadius(12)
-        .shelfFrame(width: totalW, height: totalH)
     }
 
     private func statusButtonLabel(for item: ReadingStatus) -> String {

@@ -268,8 +268,6 @@ struct BookDetailView: View {
         .cornerRadius(12)
 #if os(iOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-#else
-        .shelfFrame(width: totalW, height: totalH)
 #endif
     }
 

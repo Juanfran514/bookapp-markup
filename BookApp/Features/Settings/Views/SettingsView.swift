@@ -78,7 +78,6 @@ struct SettingsView: View {
                         .shelfFrame(width: popupWidth ?? 760.0, height: popupHeight ?? 520.0)
                     }
                 }
-                .shelfFrame(width: popupWidth ?? 760.0, height: popupHeight ?? 520.0)
             }
         }
 #endif
@@ -280,7 +279,6 @@ struct SettingsView: View {
         .padding(8)
         .background(Color.settingsCover)
         .cornerRadius(12)
-        .shelfFrame(width: totalW, height: totalH)
     }
 
     private var leftPageHeader: some View {
