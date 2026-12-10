@@ -4,16 +4,25 @@ import SwiftUI
 #if os(Windows)
 /// Almacén mutable sin `@Observable` para que editar campos de texto en Win32
 /// no dispare un `WM_SWIFTUI_REBUILD` en cada tecla ni destruya los controles.
-private final class BookDetailDraft {
+final class BookDetailDraft {
+    let bookID: UUID
     var title: String
     var author: String
     var totalPagesText: String
+    var coverColor: BookColor
+    var status: ReadingStatus
+    var hasDueDate: Bool
     var dueDate: Date?
+    var showTitleError: Bool = false
 
     init(book: Book, dueDate: Date?) {
+        self.bookID = book.id
         self.title = book.title
         self.author = book.author ?? ""
         self.totalPagesText = book.totalPages.map(String.init) ?? ""
+        self.coverColor = book.coverColor
+        self.status = book.status
+        self.hasDueDate = (dueDate != nil)
         self.dueDate = dueDate
     }
 }
@@ -28,11 +37,8 @@ struct BookDetailView: View {
     var onDone: (() -> Void)? = nil
 
 #if os(Windows)
-    @State private var draft: BookDetailDraft
-    @State private var coverColor: BookColor
-    @State private var status: ReadingStatus
-    @State private var hasDueDate: Bool
-    @State private var showTitleError = false
+    let draft: BookDetailDraft
+    @State private var uiRevision: Int = 0
 #else
 #if canImport(SwiftOpenUI)
     @Environment(\.navigate) private var navigate
@@ -51,16 +57,16 @@ struct BookDetailView: View {
     @State private var hasOpened = false
 
 #if os(Windows)
-    init(book: Binding<Book>, dueDate: Binding<Date?>, onDone: (() -> Void)? = nil) {
+    init(
+        book: Binding<Book>,
+        dueDate: Binding<Date?>,
+        draft: BookDetailDraft? = nil,
+        onDone: (() -> Void)? = nil
+    ) {
         _book = book
         _dueDate = dueDate
         self.onDone = onDone
-        let currentBook = book.wrappedValue
-        let currentDueDate = dueDate.wrappedValue
-        _draft = State(wrappedValue: BookDetailDraft(book: currentBook, dueDate: currentDueDate))
-        _coverColor = State(wrappedValue: currentBook.coverColor)
-        _status = State(wrappedValue: currentBook.status)
-        _hasDueDate = State(wrappedValue: currentDueDate != nil)
+        self.draft = draft ?? BookDetailDraft(book: book.wrappedValue, dueDate: dueDate.wrappedValue)
     }
 #else
     init(book: Binding<Book>, dueDate: Binding<Date?>, onDone: (() -> Void)? = nil) {
@@ -82,6 +88,22 @@ struct BookDetailView: View {
         draft.title
 #else
         title
+#endif
+    }
+
+    private var currentCoverColor: BookColor {
+#if os(Windows)
+        draft.coverColor
+#else
+        coverColor
+#endif
+    }
+
+    private var currentStatus: ReadingStatus {
+#if os(Windows)
+        draft.status
+#else
+        status
 #endif
     }
 
@@ -136,7 +158,10 @@ struct BookDetailView: View {
     // MARK: - Libro abierto a doble página
 
     private var openBookSpread: some View {
-        let accent = coverColor.color
+#if os(Windows)
+        let _ = uiRevision
+#endif
+        let accent = currentCoverColor.color
         let displayTitle = trimmedTitle.isEmpty ? book.title : trimmedTitle
         let trimmedAuthor = currentAuthorText.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -242,9 +267,14 @@ struct BookDetailView: View {
 
             HStack(spacing: 6) {
                 ForEach(ReadingStatus.allCases) { item in
-                    let isSelected = status == item
+                    let isSelected = currentStatus == item
                     Button(statusButtonLabel(for: item)) {
+#if os(Windows)
+                        draft.status = item
+                        uiRevision &+= 1
+#else
                         status = item
+#endif
                     }
                     .buttonStyle(isSelected ? .borderedProminent : .bordered)
                 }
@@ -263,6 +293,7 @@ struct BookDetailView: View {
     @ViewBuilder
     private var fieldsSection: some View {
 #if os(Windows)
+        let _ = uiRevision
         VStack(alignment: .leading, spacing: 8) {
             TextField("Título del libro", text: Binding(
                 get: { draft.title },
@@ -276,25 +307,32 @@ struct BookDetailView: View {
                 get: { draft.totalPagesText },
                 set: { draft.totalPagesText = $0 }
             ))
-            Picker("Color", selection: $coverColor) {
+            Picker("Color", selection: Binding(
+                get: { draft.coverColor },
+                set: { newValue in
+                    draft.coverColor = newValue
+                    uiRevision &+= 1
+                }
+            )) {
                 ForEach(BookColor.allCases) { color in
                     Text(color.rawValue).tag(color)
                 }
             }
             Toggle("Fecha de vencimiento", isOn: Binding(
-                get: { hasDueDate },
+                get: { draft.hasDueDate },
                 set: { newValue in
-                    hasDueDate = newValue
+                    draft.hasDueDate = newValue
                     draft.dueDate = newValue ? (draft.dueDate ?? Date()) : nil
+                    uiRevision &+= 1
                 }
             ))
-            if hasDueDate {
+            if draft.hasDueDate {
                 DatePicker("Vence", selection: Binding(
                     get: { draft.dueDate ?? Date() },
                     set: { draft.dueDate = $0 }
                 ))
             }
-            if showTitleError {
+            if draft.showTitleError {
                 Text("Introduce un título para guardar.")
                     .bookCaption(color: .red)
             }
@@ -330,20 +368,21 @@ struct BookDetailView: View {
 #if os(Windows)
         let titleToSave = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !titleToSave.isEmpty else {
-            showTitleError = true
+            draft.showTitleError = true
+            uiRevision &+= 1
             return
         }
-        showTitleError = false
+        draft.showTitleError = false
         let trimmedAuthor = draft.author.trimmingCharacters(in: .whitespacesAndNewlines)
         let pages = Int(draft.totalPagesText.trimmingCharacters(in: .whitespacesAndNewlines))
         var updated = book
         updated.title = titleToSave
         updated.author = trimmedAuthor.isEmpty ? nil : trimmedAuthor
         updated.totalPages = pages
-        updated.coverColor = coverColor
-        updated.status = status
+        updated.coverColor = draft.coverColor
+        updated.status = draft.status
         book = updated
-        dueDate = hasDueDate ? (draft.dueDate ?? Date()) : nil
+        dueDate = draft.hasDueDate ? (draft.dueDate ?? Date()) : nil
         onDone?()
 #else
         var updated = book

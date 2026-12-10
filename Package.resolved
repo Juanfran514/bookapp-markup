@@ -1,5 +1,5 @@
 {
-  "originHash" : "87f338f7c62ba83fb4929fb0191fd13fba19dc1c873fe4c9690c9f2a62006a1a",
+  "originHash" : "886cd0cc11b3bdfa2c0a30cb26a9ef3b8c5697406adca994ebe35436ef5e2378",
   "pins" : [
     {
       "identity" : "swift-syntax",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ualacg019/SwiftOpenUI.git",
       "state" : {
-        "branch" : "uallps",
-        "revision" : "0c6085c9d97781ddea7b9872ee8367fecf79b064"
+        "branch" : "develop",
+        "revision" : "97dc7c81154aa2b37077f73e5c2f45402b5a758d"
       }
     }
   ],

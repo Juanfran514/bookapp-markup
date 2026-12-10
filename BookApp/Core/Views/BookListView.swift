@@ -213,6 +213,7 @@ struct BookListView: View {
     @State private var isReordering = false
     @State private var activeScreen: ActiveScreen = .shelf
 #if os(Windows)
+    @State private var editingDraft: BookDetailDraft?
     @State private var containerWidth: Double = 760
 #else
     @State private var containerWidth: Double = 650
@@ -322,6 +323,9 @@ struct BookListView: View {
                         woodHeight: currentWoodHeight,
                         rowWidth: currentRowWidth,
                         onSelectBook: { id in
+                            if let book = viewModel.book(id: id) {
+                                editingDraft = BookDetailDraft(book: book, dueDate: dueDates.dueDate(for: id))
+                            }
                             activeScreen = .book(id)
                         }
                     )
@@ -357,12 +361,32 @@ struct BookListView: View {
                 if let selectedBook = viewModel.book(id: bookID) {
                     subscreenBar(title: selectedBook.title) {
                         Button("Eliminar libro") {
+#if os(Windows)
+                            editingDraft = nil
+#endif
                             activeScreen = .shelf
                             viewModel.removeBook(id: bookID)
                         }
                         .buttonStyle(.bordered)
                     }
 
+#if os(Windows)
+                    BookDetailView(
+                        book: Binding(
+                            get: { viewModel.book(id: bookID) ?? selectedBook },
+                            set: { viewModel.updateBook($0) }
+                        ),
+                        dueDate: Binding(
+                            get: { dueDates.dueDate(for: bookID) },
+                            set: { dueDates.setDueDate($0, for: bookID) }
+                        ),
+                        draft: editingDraft,
+                        onDone: {
+                            editingDraft = nil
+                            activeScreen = .shelf
+                        }
+                    )
+#else
                     BookDetailView(
                         book: Binding(
                             get: { viewModel.book(id: bookID) ?? selectedBook },
@@ -376,6 +400,7 @@ struct BookListView: View {
                             activeScreen = .shelf
                         }
                     )
+#endif
                 } else {
                     subscreenBar(title: "Libro no encontrado") {}
                     Spacer()
@@ -492,6 +517,9 @@ struct BookListView: View {
     ) -> some View {
         HStack(spacing: 10) {
             Button("‹ Volver a la estantería") {
+#if os(Windows)
+                editingDraft = nil
+#endif
                 activeScreen = .shelf
             }
             .buttonStyle(.bordered)
